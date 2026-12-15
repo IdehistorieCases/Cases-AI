@@ -6,6 +6,7 @@ import hmac
 import io
 import ipaddress
 import json
+import logging
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -189,9 +191,32 @@ def _matches_schema(
     return False
 
 
+@contextmanager
+def _codex_workspace(prefix: str):
+    """Clean up a workspace without masking the Codex result on Windows."""
+    directory = tempfile.mkdtemp(prefix=prefix)
+    try:
+        yield directory
+    finally:
+        for attempt in range(3):
+            try:
+                shutil.rmtree(directory)
+                break
+            except FileNotFoundError:
+                break
+            except (OSError, RecursionError) as exc:
+                if attempt < 2:
+                    time.sleep(0.1 * (attempt + 1))
+                else:
+                    logging.getLogger(__name__).warning(
+                        "Could not remove Codex workspace %s after retries (%s)",
+                        directory, type(exc).__name__,
+                    )
+
+
 def _codex_authenticated(config: BridgeConfig) -> bool:
     try:
-        with tempfile.TemporaryDirectory(prefix="cases-codex-health-") as directory:
+        with _codex_workspace("cases-codex-health-") as directory:
             result = subprocess.run(
                 [*config.command, "login", "status"],
                 stdin=subprocess.DEVNULL,
@@ -313,7 +338,7 @@ def _run_codex(
     schema: dict,
     max_tokens: int,
 ) -> dict:
-    with tempfile.TemporaryDirectory(prefix="cases-codex-") as directory:
+    with _codex_workspace("cases-codex-") as directory:
         workspace = Path(directory)
         schema_path = workspace / "schema.json"
         output_path = workspace / "result.json"

@@ -363,3 +363,34 @@ def test_bridge_validates_nested_references_and_nullable_schema():
 
     assert _matches_schema({"reply": "hello", "optional": None}, schema)
     assert not _matches_schema({"reply": " ", "optional": "ok"}, schema)
+
+
+@pytest.mark.parametrize("completion_fails", [False, True])
+def test_windows_cleanup_failure_preserves_completion_result(config, monkeypatch, completion_fails):
+    import shutil
+    import codex_bridge
+
+    original_rmtree = shutil.rmtree
+    locked_directories = []
+
+    def locked_rmtree(path, *args, **kwargs):
+        if Path(path).name.startswith("cases-codex-"):
+            locked_directories.append(Path(path))
+            raise PermissionError("simulated Windows file lock")
+        return original_rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "rmtree", locked_rmtree)
+    if completion_fails:
+        config = replace(config, command=(sys.executable, "-c", "import sys; sys.exit(7)"))
+    schema = {"type": "object", "properties": {"reply": {"type": "string"}},
+              "required": ["reply"], "additionalProperties": False}
+    try:
+        if completion_fails:
+            with pytest.raises(RuntimeError, match="Codex completion failed"):
+                codex_bridge._run_codex(config, system="test", user="test", schema=schema, max_tokens=128)
+        else:
+            assert codex_bridge._run_codex(config, system="test", user="test", schema=schema, max_tokens=128) == {"reply": "hello"}
+        assert locked_directories
+    finally:
+        for directory in set(locked_directories):
+            original_rmtree(directory, ignore_errors=True)
