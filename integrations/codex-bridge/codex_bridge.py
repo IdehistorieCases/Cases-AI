@@ -408,7 +408,8 @@ def _run_codex(
                                 stdin=subprocess.DEVNULL,
                                 stdout=null_output,
                                 stderr=null_output,
-                                timeout=5,
+                                # Windows taskkill can take several seconds to finish.
+                                timeout=10,
                                 check=False,
                                 shell=False,
                             )

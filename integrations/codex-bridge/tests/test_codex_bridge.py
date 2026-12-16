@@ -57,7 +57,7 @@ def bridge(config):
     server.server_close()
 
 
-def request(bridge, path, body=None, token="a-strong-test-token-1234567890"):
+def request(bridge, path, body=None, token="a-strong-test-token-1234567890", timeout=4):
     headers = {"Authorization": f"Bearer {token}"}
     data = None
     if body is not None:
@@ -65,7 +65,7 @@ def request(bridge, path, body=None, token="a-strong-test-token-1234567890"):
         data = json.dumps(body).encode()
     req = urllib.request.Request(bridge + path, data=data, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=4) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             return response.status, json.loads(response.read())
     except urllib.error.HTTPError as error:
         return error.code, json.loads(error.read())
@@ -259,7 +259,10 @@ def test_bridge_times_out_without_falling_back(config, tmp_path):
         },
     }
     try:
-        status, _ = request(f"http://127.0.0.1:{server.server_port}", "/v1/chat/completions", payload)
+        # Allow the bounded Windows process-tree cleanup to complete.
+        status, _ = request(
+            f"http://127.0.0.1:{server.server_port}", "/v1/chat/completions", payload, timeout=20
+        )
     finally:
         server.shutdown()
         thread.join(timeout=2)
